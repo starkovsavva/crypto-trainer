@@ -1,10 +1,10 @@
 const root = new URL('./', self.location.href).href;
 const prefix = `crypto-trainer:${encodeURIComponent(root)}:v`;
-const version = prefix + '2'; // Bump whenever any file below changes.
+const version = prefix + '3'; // Bump whenever any file below changes.
 const shell = new Set([
   'index.html', 'style.css', 'app.js', 'engine.js', 'icons.js', 'app.webmanifest',
   'assets/bank.json', 'assets/ru.woff2', 'assets/latin.woff2',
-  'assets/logo.svg', 'assets/lock.webp', 'assets/icon-192.png', 'assets/icon-512.png',
+  'assets/logo.svg', 'assets/alps.webp', 'assets/icon-192.png', 'assets/icon-512.png',
   'assets/diagrams/backup.png', 'assets/diagrams/equal-blocks.png', 'assets/diagrams/hybrid.png',
   ...Array.from({ length: 15 }, (_, i) => `assets/originals/image${i + 1}.png`)
 ].map(path => root + path));

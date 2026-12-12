@@ -7,8 +7,8 @@ const header = document.querySelector('#header');
 const modal = document.querySelector('#modal');
 const warning = document.querySelector('#warning');
 const categories = {
-  variants: ['По вариантам', 'layers', 'Поиск по билетам'],
-  topics: ['По темам', 'grid', 'Поиск по темам'],
+  variants: ['Билеты', 'layers', 'Поиск по билетам'],
+  topics: ['Темы', 'grid', 'Поиск по темам'],
   sets: ['Подборки', 'folder', 'Поиск по подборкам']
 };
 const topicIcons = {
@@ -90,15 +90,17 @@ function renderHeader() {
   const count = state.review.length;
   const training = page !== 'review' && page !== 'stats';
   const themeLabel = dark() ? 'Светлая тема' : 'Тёмная тема';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',
+    getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
   header.innerHTML = `<div class="container header-row">
-    <a class="brand" data-page="variants" href="#variants"><img src="./assets/logo.svg" alt="" width="40" height="40">КриптоТренажёр</a>
+    <a class="brand" data-page="variants" href="#variants"><img src="./assets/logo.svg" alt="" width="42" height="42">КриптоТренажёр</a>
     <nav aria-label="Основное меню">
-      <a href="#variants" data-page="variants" ${active(training)}>${icon('study', 22)}Тренировка</a>
-      <a href="#review" data-page="review" ${active(page === 'review')}>${icon('bookmark')}Повторение${count ? `<b class="badge">${count}</b>` : ''}</a>
-      <a href="#stats" data-page="stats" ${active(page === 'stats')}>${icon('chart', 18)}Статистика</a>
+      <a href="#variants" data-page="variants" ${active(training)}>${icon('study', 21)}Тренировка</a>
+      <a href="#review" data-page="review" ${active(page === 'review')}>${icon('bookmark',19)}Повторение${count ? `<b class="badge">${count}</b>` : ''}</a>
+      <a href="#stats" data-page="stats" ${active(page === 'stats')}>${icon('chart', 17)}Статистика</a>
     </nav>
     <div class="tools">
-      <button class="tool" data-action="help" aria-label="Как заниматься" title="Как заниматься">${icon('help', 22)}</button>
+      <button class="tool" data-action="help" aria-label="Как заниматься" title="Как заниматься">${icon('help', 21)}</button>
       <button class="tool" data-action="theme" aria-label="${themeLabel}" title="${themeLabel}">${icon(dark() ? 'sun' : 'moon', 21)}</button>
     </div>
   </div>`;
@@ -107,31 +109,77 @@ function renderHeader() {
 function hero() {
   const s = state.session;
   const next = bank.variants.find(t => state.records[t.id] == null) || bank.variants[0];
-  const btn = s ? 'Продолжить тренировку' : 'Начать тренировку';
-  const label = s ? `${s.title} · вопрос ${s.index + 1} из ${s.questionIds.length}` :
+  const label = s ? `${esc(s.title)} · вопрос ${s.index+1} из ${s.questionIds.length}` :
     `${fmt(bank.questions.length)} <i></i> ${fmt(bank.variants.length, 'билет', 'билета', 'билетов')} <i></i> ${fmt(engine.topics.length, 'тема', 'темы', 'тем')}`;
   return `<section class="hero">
-    <div class="orbit" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
-    <img class="lock" src="./assets/lock.webp" alt="" width="900" height="600" fetchpriority="high">
     <div class="hero-content">
-      <h1>Тренажёр по криптографии</h1>
+      <h1>Криптография</h1>
       <p>${label}</p>
-      <button class="cta" data-action="${s ? 'resume' : 'start'}" title="${esc((s || next).title)}">${icon('play', 18)}${btn}</button>
+      <button class="cta" data-action="${s ? 'resume' : 'start'}" title="${esc((s || next).title)}">${icon('play', 18)}${s ? 'Продолжить' : 'Начать ' + next.title.toLocaleLowerCase('ru').replace('учебный ', '')}</button>
     </div>
   </section>`;
 }
 
+function progressPanel() {
+  const n = state.seen.length;
+  const total = bank.questions.length;
+  return `<aside class="summary">
+    <h2>Мой прогресс</h2>
+    <a href="#stats" data-page="stats" class="progress-data">
+      <span class="meter" style="--pct:${100*n/total}%"><b>${Math.floor(n*100/total)}%</b></span>
+      <span><strong>${n} из ${total}</strong><span>Вопросов с ответом</span></span>
+    </a>
+    <div class="facts">
+      <a href="#stats" data-page="stats">${icon('award', 21)}Пройдено билетов<b>${Object.keys(state.records).length} из ${bank.variants.length}</b></a>
+      <a href="#review" data-page="review">${icon('bookmark', 20)}На повторении<b>${state.review.length}</b></a>
+    </div>
+    <a class="more" href="#stats" data-page="stats">Вся статистика</a>
+  </aside>`;
+}
+
 function catalog() {
   currentTickets = { variants: bank.variants, topics: engine.topics, sets: bank.collections }[page];
-  const tabs = Object.entries(categories).map(([id, [title, name]]) =>
-    `<a href="#${id}" data-page="${id}" ${active(page === id)}>${icon(name)}${title}</a>`).join('');
-  return `${hero()}<section class="catalog" aria-label="Выбор тренировки">
+  const tabs = Object.entries(categories).map(([id, [title]]) =>
+    `<a href="#${id}" data-page="${id}" ${active(page === id)}>${title}</a>`).join('');
+  return `${hero()}
+  <a class="compact-score" data-page="stats" href="#stats">
+    <span>Мой прогресс</span>
+    <progress aria-label="Вопросов с ответом" value="${state.seen.length}" max="${bank.questions.length}"></progress>
+    <b>${state.seen.length} из ${bank.questions.length}</b>
+  </a>
+  <div class="catalog-columns">
+  <section class="catalog" aria-label="Выбор тренировки">
     <div class="toolbar">
       <nav class="tabs" aria-label="Разделы банка">${tabs}</nav>
       <label class="search">${icon('search')}<input type="search" autocomplete="off" placeholder="${categories[page][2]}" aria-label="${categories[page][2]}" value="${esc(search)}"></label>
     </div>
     <div class="cards" id="cards">${ticketList()}</div>
-  </section>`;
+  </section>${progressPanel()}</div>`;
+}
+
+function ticketStamp(t) {
+  const n = Number(t.id.slice(-2));
+  if (t.id==='source-2') return `<svg width="56" height="58" viewBox="0 0 56 58" aria-hidden="true">
+    <path d="M14 32h14L23 55l-5-6-8 2ZM28 32h14l4 19-8-2-5 6Z" fill="#ef7541"/>
+    <circle cx="28" cy="23" r="20" fill="#ffb01c"/><circle cx="28" cy="23" r="15" fill="#ffce47" stroke="#fff1ba" stroke-width="2"/>
+    <path fill="#fff" d="m28 11 3.5 7.6 8.5 1-6.3 5.7L35 34l-7-4.1-7.4 4.1 1.7-8.7-6.3-5.7 8.6-1Z"/></svg>`;
+  if (t.id.startsWith('learn-')) {
+    const [back,front,paper] = [
+      ['#2456c4','#427df4','#b9d8ff'],['#117c72','#23b2a1','#b4f7ed'],['#6246ce','#9570f3','#decaff'],
+      ['#c45336','#f37856','#ffccad'],['#1b75ae','#3caceb','#b6edff']
+    ][(n-1)%5];
+    return `<svg width="56" height="58" viewBox="0 0 56 58" aria-hidden="true">
+      <g transform="rotate(-9 26 30)">
+        <rect x="7" y="6" width="36" height="45" rx="6" fill="${paper}"/><rect x="10" y="8" width="36" height="45" rx="5" fill="${back}"/>
+        <rect x="12" y="9" width="33" height="40" rx="4" fill="white"/>
+      </g>
+      <g transform="rotate(6 28 30)"><rect x="12" y="7" width="36" height="46" rx="6" fill="${back}"/>
+        <rect x="12" y="7" width="36" height="44" rx="6" fill="${front}"/>
+        <path stroke="white" opacity=".8" d="M19 15h18" stroke-linecap="round" stroke-width="2"/>
+        <text x="30" y="40" text-anchor="middle" fill="white" font-size="21" font-family="Onest, sans-serif" font-weight="680" letter-spacing="-1">${n}</text>
+      </g></svg>`;
+  }
+  return icon(topicIcons[t.title] || (t.repeat?'bookmark':t.id === 'likely' ? 'star' : 'book'),26);
 }
 
 function ticketList() {
@@ -149,14 +197,12 @@ function ticketCard(t) {
   const isOriginal = id === 'source-2';
   const color = isOriginal || id === 'likely' ? 'gold' :
     repeat ? 'orange' : variant ? 'purple' : ['mint', 'blue', 'purple', 'rose'][currentTickets.indexOf(t) % 4];
-  const symbol = isOriginal ? 'award' : variant ? 'paper' :
-    repeat ? 'bookmark' : (topicIcons[title] || (id === 'likely' ? 'star' : 'book'));
   const best = state.records[id];
   const n = questionIds.length;
   const record = best == null ? '' : `<span class="best">${icon('trophy', 15)}${ratio(best, n)} · ${best} из ${n}</span>`;
   const running = state.session?.id === id && !repeat;
-  return `<button class="ticket ${color}" data-ticket="${esc(id)}">
-    <span class="ticket-icon">${icon(symbol, 27)}</span>
+  return `<button class="ticket ${color} ${variant ? 'booklet' : ''}" data-ticket="${esc(id)}">
+    <span class="ticket-icon">${ticketStamp(t)}</span>
     <span class="ticket-copy">
       <strong>${esc(repeat ? 'Билет ' + id.split('-').pop() : title)}</strong>
       <span class="meta">${fmt(n)}${record}</span>
@@ -223,15 +269,20 @@ function quiz() {
   const right = choice === q.correct;
   const kept = state.review.includes(q.id);
   const mark = (yes, no) => yes ? icon('checked') : no ? icon('close') : '';
-  return `<section class="study">
+  return `<section class="study quiz">
     <div class="quiz-nav">
       <strong>${esc(title)}</strong>
       <button class="tool" data-action="exit" aria-label="Выйти из тренировки" title="Выйти из тренировки">${icon('close', 22)}</button>
     </div>
     <div class="question-sheet">
-      <div class="question-step"><span>Вопрос ${index + 1} из ${n}</span><span>${esc(q.topic)}</span></div>
-      <progress value="${index + 1}" max="${n}" aria-label="Номер вопроса"></progress>
-      <h1>${esc(q.prompt)}</h1>
+      <aside class="question-step">
+        <span>Вопрос ${index + 1} из ${n}</span>
+        <progress value="${index + 1}" max="${n}" aria-label="Номер вопроса"></progress>
+        <span>${icon(topicIcons[q.topic] || 'layers', 17)}${esc(q.topic)}</span>
+        ${answered ? '' : '<div class="key-hint"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd> Выбрать ответ</div>'}
+        <div class="key-hint"><kbd>Enter</kbd> Далее</div>
+      </aside>
+      <div class="question-body"><h1>${esc(q.prompt)}</h1>
       ${q.image ? imageButton(q.image, descriptions[q.image]) : ''}
       <div class="options">${q.options.map((option,i) => {
         const yes = answered && q.correct === i;
@@ -251,6 +302,7 @@ function quiz() {
         ${right ? `<button class="link" data-action="keep" ${kept ? 'disabled' : ''}>${icon(kept ? 'checked' : 'bookmark', 18)}${kept ? 'Уже в повторении' : 'Добавить в повторение'}</button>` : ''}
         <button class="primary" data-action="next">${index === n - 1 ? 'Показать результат' : 'Следующий вопрос'}</button>
       </div>` : ''}
+      </div>
     </div>
   </section>`;
 }
@@ -349,7 +401,7 @@ function answer(choice) {
 function handle(action) {
   switch (action) {
     case 'help':
-      showModal('Как заниматься', `<p>Выберите билет, тему или подборку. Кнопка «Начать тренировку» открывает первый непройденный билет.</p>
+      showModal('Как заниматься', `<p>Выберите билет, тему или подборку. Кнопка на главной открывает первый непройденный билет.</p>
         <h3>Ответы</h3><p>Нажмите на один из четырёх вариантов. Сразу появится объяснение. С клавиатуры можно отвечать цифрами 1–4 и переходить дальше клавишей Enter.</p>
         <h3>Повторение</h3><p>Ошибки попадают сюда автоматически. После верного ответа вопрос можно добавить вручную. Чтобы убрать его из списка, ответьте правильно в режиме повторения.</p>
         <h3>Прогресс</h3><p>Попытка, рекорды и список повторения сохраняются в этом браузере. При очистке данных сайта они удаляются.</p>`);
