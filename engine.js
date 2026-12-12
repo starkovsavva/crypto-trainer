@@ -139,7 +139,12 @@ export function createEngine(bank) {
       check(title === repeatTicket(mistakes, number, questionIds).title);
     } else {
       const ticket = fixed.get(id);
-      check(ticket && ticket.title === title && sameIds(ticket.questionIds, questionIds));
+      check(ticket && ticket.title === title);
+      // Earlier releases saved the full list at the time the quiz started.
+      // Only accept known historical lengths with every original ID in order.
+      const historical = !variants.has(id) && bank.previousLengths?.[id]?.includes(questionIds.length);
+      const expected = historical ? ticket.questionIds.slice(0, questionIds.length) : ticket.questionIds;
+      check(sameIds(expected, questionIds));
     }
     if (finished) check(answers.length === questionIds.length && state.attempts > 0);
     for (let i = 0; i < answers.length; i++) {
