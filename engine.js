@@ -1,0 +1,177 @@
+const ticketSize = 20;
+const integer = (n, max) => Number.isSafeInteger(n) && n >= 0 && n <= max;
+const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const nonempty = s => typeof s === 'string' && s.trim().length > 0;
+const sameIds = (a, b) => a.length === b.length && a.every((id, i) => id === b[i]);
+
+function check(valid) {
+  if (!valid) throw new Error('Некорректные данные или действие тренировки');
+}
+
+function repeatTicket(mistakes, number, questionIds) {
+  const title = mistakes ? 'Ошибки этой попытки' : 'Вопросы для повторения';
+  return {
+    id: (mistakes ? 'mistakes-' : 'review-') + number,
+    title: title + ' · билет ' + number,
+    repeat: true, questionIds
+  };
+}
+
+export function createEngine(bank) {
+  const questions = new Map();
+  const groups = new Map();
+  for (const q of bank.questions) {
+    check(nonempty(q.id) && !questions.has(q.id) && nonempty(q.topic));
+    check(Array.isArray(q.options) && q.options.length >= 2 && integer(q.correct, q.options.length - 1));
+    questions.set(q.id, q);
+    if (!groups.has(q.topic)) groups.set(q.topic, []);
+    groups.get(q.topic).push(q.id);
+  }
+  check(questions.size > 0);
+  const topics = [...groups.keys()].sort((a, b) => a.localeCompare(b, 'ru'))
+    .map((title, i) => ({ id: 'topic-' + i, title, questionIds: groups.get(title) }));
+
+  function validIds(ids) {
+    return Array.isArray(ids) && ids.length <= questions.size &&
+      new Set(ids).size === ids.length && [...ids].every(id => questions.has(id));
+  }
+
+  const variants = new Map(bank.variants.map(ticket => [ticket.id, ticket]));
+  const fixed = new Map();
+  for (const ticket of [...bank.variants, ...bank.collections, ...topics]) {
+    check(nonempty(ticket.id) && !fixed.has(ticket.id) && nonempty(ticket.title));
+    check(validIds(ticket.questionIds) && ticket.questionIds.length > 0);
+    fixed.set(ticket.id, ticket);
+  }
+
+  function fresh() {
+    return { review: [], records: {}, session: null, result: null, seen: [], attempts: 0 };
+  }
+
+  function wrongIds(quiz) {
+    return quiz.questionIds.filter((id, i) => quiz.answers[i] !== questions.get(id).correct);
+  }
+
+  function repeatTickets(state, mistakes = false) {
+    const ids = mistakes ? (state.result ? wrongIds(state.result) : []) : [...state.review].sort();
+    const tickets = [];
+    for (let i = 0; i < ids.length; i += ticketSize) {
+      tickets.push(repeatTicket(mistakes, tickets.length + 1, ids.slice(i, i + ticketSize)));
+    }
+    return tickets;
+  }
+
+  function start(state, ticket) {
+    check(object(ticket) && typeof ticket.id === 'string' && Array.isArray(ticket.questionIds));
+    const repeat = ticket.repeat === undefined ? false : ticket.repeat;
+    check(typeof repeat === 'boolean');
+    const source = repeat
+      ? repeatTickets(state, ticket.id.startsWith('mistakes-')).find(t => t.id === ticket.id)
+      : fixed.get(ticket.id);
+    check(source && source.title === ticket.title && sameIds(source.questionIds, ticket.questionIds));
+    state.session = {
+      id: source.id, title: source.title, questionIds: [...source.questionIds],
+      repeat, answers: [], index: 0
+    };
+    state.result = null;
+  }
+
+  function current(state, answered) {
+    const quiz = state.session;
+    check(quiz && quiz.answers.length === quiz.index + Number(answered));
+    return questions.get(quiz.questionIds[quiz.index]);
+  }
+
+  function answer(state, index) {
+    const q = current(state, false);
+    check(integer(index, q.options.length - 1));
+    state.session.answers.push(index);
+    if (!state.seen.includes(q.id)) state.seen.push(q.id);
+    if (index !== q.correct) {
+      if (!state.review.includes(q.id)) state.review.push(q.id);
+    } else if (state.session.repeat) {
+      state.review = state.review.filter(id => id !== q.id);
+    }
+  }
+
+  function addReview(state) {
+    const q = current(state, true);
+    check(state.session.answers[state.session.index] === q.correct);
+    if (!state.review.includes(q.id)) state.review.push(q.id);
+  }
+
+  function advance(state) {
+    current(state, true);
+    const quiz = state.session;
+    if (quiz.index < quiz.questionIds.length - 1) {
+      quiz.index++;
+      return;
+    }
+    check(Number.isSafeInteger(state.attempts + 1));
+    if (!quiz.repeat && variants.has(quiz.id)) {
+      const score = quiz.questionIds.length - wrongIds(quiz).length;
+      state.records[quiz.id] = Math.max(state.records[quiz.id] ?? 0, score);
+    }
+    state.attempts++;
+    state.result = quiz;
+    state.session = null;
+  }
+
+  function dismiss(state) {
+    state.result = null;
+  }
+
+  // A repeat ticket keeps its initial IDs even when answering changes the review list.
+  function restoreQuiz(quiz, state, finished) {
+    if (quiz === null) return null;
+    check(object(quiz) && typeof quiz.id === 'string' && typeof quiz.repeat === 'boolean');
+    const { id, title, questionIds, repeat, index, answers } = quiz;
+    check(validIds(questionIds) && integer(index, questionIds.length - 1));
+    check(Array.isArray(answers) && (answers.length === index || answers.length === index + 1));
+    if (repeat) {
+      const match = /^(review|mistakes)-([1-9]\d*)$/.exec(id);
+      check(match);
+      const number = Number(match[2]);
+      const mistakes = match[1] === 'mistakes';
+      check(questionIds.length <= ticketSize && (number - 1) * ticketSize + questionIds.length <= state.seen.length);
+      check(mistakes ? state.attempts > 0 : sameIds(questionIds, [...questionIds].sort()));
+      check(questionIds.slice(answers.length).every(qid => state.review.includes(qid)));
+      check(title === repeatTicket(mistakes, number, questionIds).title);
+    } else {
+      const ticket = fixed.get(id);
+      check(ticket && ticket.title === title && sameIds(ticket.questionIds, questionIds));
+    }
+    if (finished) check(answers.length === questionIds.length && state.attempts > 0);
+    for (let i = 0; i < answers.length; i++) {
+      const q = questions.get(questionIds[i]);
+      check(integer(answers[i], q.options.length - 1) && state.seen.includes(q.id));
+      if (answers[i] !== q.correct) check(state.review.includes(q.id));
+    }
+    if (finished && !repeat && variants.has(id)) {
+      check(state.records[id] >= questionIds.length - wrongIds(quiz).length);
+    }
+    return { id, title, questionIds: [...questionIds], repeat, answers: [...answers], index };
+  }
+
+  function restore(value) {
+    check(object(value) && validIds(value.review) && validIds(value.seen));
+    check(value.review.every(id => value.seen.includes(id)));
+    check(integer(value.attempts, Number.MAX_SAFE_INTEGER) && object(value.records));
+    check(Object.keys(value.records).length <= value.attempts);
+    for (const [id, score] of Object.entries(value.records)) {
+      const variant = variants.get(id);
+      check(variant && integer(score, variant.questionIds.length));
+      check(variant.questionIds.every(qid => value.seen.includes(qid)));
+    }
+    check(value.session === null || value.result === null);
+    const state = {
+      ...fresh(), review: [...value.review], seen: [...value.seen],
+      records: { ...value.records }, attempts: value.attempts
+    };
+    state.session = restoreQuiz(value.session, state, false);
+    state.result = restoreQuiz(value.result, state, true);
+    return state;
+  }
+
+  return { fresh, restore, start, answer, addReview, advance, dismiss, repeatTickets, topics, questions };
+}
