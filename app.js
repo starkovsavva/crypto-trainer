@@ -31,7 +31,8 @@ const esc = s => String(s).replace(/[&<>"']/g, c =>
 const active = yes => yes ? 'aria-current="page"' : '';
 const dark = () => document.documentElement.dataset.theme === 'dark';
 const normalize = s => s.toLowerCase().replaceAll('ё', 'е').trim();
-const get = id => engine.questions.get(id);
+const ticketLabel = t => t.id === 'source-2' ? t.title + ' · приложение' : t.title;
+const orderedVariants = () => [...bank.variants.filter(t => t.printed), ...bank.variants.filter(t => !t.printed)];
 let engine, bank, state, pending, page, lastSave, storageFailed = false;
 let search = '';
 let currentTickets = [];
@@ -65,7 +66,7 @@ function sync() {
     state = read();
     modal.close();
     warn('Прогресс изменился в другой вкладке. Загружены последние ответы.');
-    go(initialPage(), true);
+    go(page === 'answers' ? 'answers' : initialPage(), true);
     return true;
   } catch {
     storageFailed = true;
@@ -88,7 +89,7 @@ function save() {
 
 function renderHeader() {
   const count = state.review.length;
-  const training = page !== 'review' && page !== 'stats';
+  const training = !['review','stats','answers'].includes(page);
   const themeLabel = dark() ? 'Светлая тема' : 'Тёмная тема';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content',
     getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
@@ -96,6 +97,7 @@ function renderHeader() {
     <a class="brand" data-page="variants" href="#variants"><img src="./assets/logo.svg" alt="" width="42" height="42">КриптоТренажёр</a>
     <nav aria-label="Основное меню">
       <a href="#variants" data-page="variants" ${active(training)}>${icon('study', 21)}Тренировка</a>
+      <a href="#answers" data-page="answers" ${active(page === 'answers')}>${icon('book',19)}Ответы</a>
       <a href="#review" data-page="review" ${active(page === 'review')}>${icon('bookmark',19)}Повторение${count ? `<b class="badge">${count}</b>` : ''}</a>
       <a href="#stats" data-page="stats" ${active(page === 'stats')}>${icon('chart', 17)}Статистика</a>
     </nav>
@@ -109,13 +111,16 @@ function renderHeader() {
 function hero() {
   const s = state.session;
   const next = bank.variants.find(t => state.records[t.id] == null) || bank.variants[0];
-  const label = s ? `${esc(s.title)} · вопрос ${s.index+1} из ${s.questionIds.length}` :
+  const label = s ? `${esc(ticketLabel(s))} · вопрос ${s.index+1} из ${s.questionIds.length}` :
     `${fmt(bank.questions.length)} <i></i> ${fmt(bank.variants.length, 'билет', 'билета', 'билетов')} <i></i> ${fmt(engine.topics.length, 'тема', 'темы', 'тем')}`;
+  const startLabel = next.printed || next.id === 'source-2'
+    ? next.title.split(' · ')[0] + ' · ' + fmt(next.questionIds.length)
+    : 'Начать ' + next.title.toLocaleLowerCase('ru').replace('учебный ', '');
   return `<section class="hero">
     <div class="hero-content">
       <h1>Криптография</h1>
       <p>${label}</p>
-      <button class="cta" data-action="${s ? 'resume' : 'start'}" title="${esc((s || next).title)}">${icon('play', 18)}${s ? 'Продолжить' : 'Начать ' + next.title.toLocaleLowerCase('ru').replace('учебный ', '')}</button>
+      <button class="cta" data-action="${s ? 'resume' : 'start'}" title="${esc(ticketLabel(s || next))}">${icon('play', 18)}${s ? 'Продолжить' : esc(startLabel)}</button>
     </div>
   </section>`;
 }
@@ -138,7 +143,7 @@ function progressPanel() {
 }
 
 function catalog() {
-  currentTickets = { variants: bank.variants, topics: engine.topics, sets: bank.collections }[page];
+  currentTickets = { variants: orderedVariants(), topics: engine.topics, sets: bank.collections }[page];
   const tabs = Object.entries(categories).map(([id, [title]]) =>
     `<a href="#${id}" data-page="${id}" ${active(page === id)}>${title}</a>`).join('');
   return `${hero()}
@@ -158,6 +163,7 @@ function catalog() {
 }
 
 function ticketStamp(t) {
+  if (t.printed) return `<span class="paper-stamp">${t.id === 'paper-1' ? 1 : 2}</span>`;
   const n = Number(t.id.slice(-2));
   if (t.id==='source-2') return `<svg width="56" height="58" viewBox="0 0 56 58" aria-hidden="true">
     <path d="M14 32h14L23 55l-5-6-8 2ZM28 32h14l4 19-8-2-5 6Z" fill="#ef7541"/>
@@ -184,7 +190,7 @@ function ticketStamp(t) {
 
 function ticketList() {
   const match = normalize(search);
-  const items = currentTickets.filter(t => normalize(t.title).includes(match));
+  const items = currentTickets.filter(t => normalize(ticketLabel(t)).includes(match));
   if (!items.length) return `<section class="empty"><h2>Ничего не найдено</h2>
     <p>Проверьте название или попробуйте другой запрос.</p>
     <button class="secondary" data-action="clear">Сбросить поиск</button></section>`;
@@ -204,13 +210,114 @@ function ticketCard(t) {
   return `<button class="ticket ${color} ${variant ? 'booklet' : ''}" data-ticket="${esc(id)}">
     <span class="ticket-icon">${ticketStamp(t)}</span>
     <span class="ticket-copy">
-      <strong>${esc(repeat ? 'Билет ' + id.split('-').pop() : title)}</strong>
+      <strong>${esc(repeat ? 'Билет ' + id.split('-').pop() : ticketLabel(t))}</strong>
       <span class="meta">${fmt(n)}${record}</span>
       ${running ? '<span class="running">В процессе</span>' : ''}
     </span>
     <span class="play">${icon('play', 16)}</span>
     ${description ? `<span class="description">${esc(description)}</span>` : ''}
   </button>`;
+}
+
+const lookup = { ticket: '', number: '', text: '' };
+const words = text => normalize(text).replace(/хэш/g, 'хеш').replace(/[^a-zа-я0-9]+/g, ' ').trim();
+
+function googleLink(text, label = 'Google') {
+  return `<a class="google-link" href="https://www.google.com/search?q=${encodeURIComponent(text)}"
+    target="_blank" rel="noopener noreferrer" title="Искать в Google">${label}${icon('external',15)}</a>`;
+}
+
+function answerBook() {
+  const jump = state.session ? '<a href="#quiz" data-page="quiz">Вернуться к вопросу</a>' :
+    state.result ? '<a href="#result" data-page="result">К результату</a>' : '';
+  return `<section class="answer-book">
+    <div class="book-title"><h1>Ответы</h1>${jump}</div>
+    <div class="book-filters">
+      <select aria-label="Вариант или билет" id="book-ticket">
+        <option value="">Все варианты и билеты</option>
+        ${orderedVariants().map(t => `<option value="${esc(t.id)}" ${lookup.ticket === t.id ? 'selected' : ''}>${esc(ticketLabel(t))} (${t.questionIds.length})</option>`).join('')}
+      </select>
+      <label class="book-num"><span>№</span><input id="book-number" aria-label="Номер вопроса" type="text" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="Все" value="${esc(lookup.number)}"></label>
+      <label class="search">${icon('search')}<input id="book-query" aria-label="Поиск по тексту вопроса" type="search" maxlength="500" autocomplete="off" placeholder="Текст вопроса или 1 14" value="${esc(lookup.text)}"></label>
+      <button class="tool" data-action="reset-book" title="Сбросить фильтры" aria-label="Сбросить фильтры">${icon('repeat',19)}</button>
+    </div>
+    <div id="book-list">${answerList()}</div>
+  </section>`;
+}
+
+function answerList() {
+  const raw = normalize(lookup.text);
+  // A pair like “2 7” refers to both versions of variant 2 unless one is selected.
+  const pair = raw.match(/^(?:вариант\s*|в\s*)?([12])(?:\s*[-:./,]\s*|\s+)(?:вопрос\s*|№\s*)?(\d{1,2})$/u);
+  const title = raw.match(/^(вариант|(?:учебный\s+)?билет)\s*№?\s*(\d{1,2})(?:\s+(?:вопрос\s*|№\s*)?(\d{1,2}))?$/u);
+  const single = raw.match(/^(?:вопрос\s*|№\s*)?(\d{1,2})$/u);
+  const kind = pair ? 'вариант' : title ? (title[1] === 'вариант' ? 'вариант' : 'учебный билет') : '';
+  const name = kind && `${kind} ${Number(pair?.[1] ?? title[2])}`;
+  const num = pair?.[2] || title?.[3] || single?.[1] || '';
+  const query = pair || title || single ? '' : words(raw);
+  const tokens = query.split(' ').filter(Boolean);
+  let count = 0;
+  let groups = '';
+  for (const ticket of orderedVariants()) {
+    if (lookup.ticket && ticket.id !== lookup.ticket) continue;
+    if (name && normalize(ticket.title.split(' · ')[0]) !== name) continue;
+    const rows = [];
+    for (const [i,id] of ticket.questionIds.entries()) {
+      if (num && Number(num) !== i+1) continue;
+      if (lookup.number && (!/^\d+$/.test(lookup.number) || Number(lookup.number) !== i+1)) continue;
+      const q = engine.questionFor(ticket,id);
+      const prompt = tokens.length ? words(q.prompt) : '';
+      if (tokens.length && !tokens.every(t => prompt.includes(t))) continue;
+      rows.push({q,n:i+1});
+    }
+    if (!rows.length) continue;
+    count += rows.length;
+    const index = (lookup.ticket || name) && rows.length === ticket.questionIds.length ?
+      `<details class="quick-key"><summary>Ключ ответов</summary><p>Слева — номер вопроса, справа — номер ответа.</p><div>${rows.map(({q,n}) =>
+        `<button data-jump="${n}" aria-controls="${esc(ticket.id)}-${n}" aria-label="Вопрос ${n}, ответ ${q.correct+1}"><span>${n}</span><b>${q.correct+1}</b></button>`).join('')}</div></details>` : '';
+    groups += `<section class="answer-group" data-group="${esc(ticket.id)}">
+      <h2>${esc(ticketLabel(ticket))}<small>${fmt(ticket.questionIds.length)}</small></h2>${index}
+      <div class="answer-rows">${rows.map(({q,n}) => `<article class="answer-row" id="${esc(ticket.id)}-${n}" tabindex="-1">
+        <div class="row-index">№ ${n}</div>
+        <div class="row-body">
+          <h3>${esc(q.prompt)}</h3>
+          ${q.image ? imageButton(q.image, descriptions[q.image]) : ''}
+          <div class="row-answer"><b aria-label="Ответ ${q.correct+1}">${q.correct+1}</b><span>${esc(q.options[q.correct])}</span></div>
+        </div>
+        <div class="row-tools">${googleLink(q.prompt)}
+          <button class="tool copy-answer" aria-label="Скопировать ответ на вопрос ${n}" title="Скопировать ответ" data-action="copy-answer">${icon('copy',17)}</button>
+        </div>
+      </article>`).join('')}</div>
+    </section>`;
+  }
+  const status = count ? `Найдено ${fmt(count, 'совпадение', 'совпадения', 'совпадений')}` : 'Ничего не найдено';
+  return `<div class="book-status"><span role="status">${status}</span>
+      ${query ? googleLink(lookup.text.trim(),'Искать в Google') : '<span>«1 14» — вариант 1, вопрос 14</span>'}</div>
+    ${groups || '<section class="empty"><h2>Проверьте номер и текст</h2><p>Попробуйте несколько слов или расширьте поиск на все билеты.</p><button class="secondary" data-action="reset-book">Сбросить фильтры</button></section>'}`;
+}
+
+function filterBook() {
+  lookup.ticket = document.getElementById('book-ticket').value;
+  lookup.number = document.getElementById('book-number').value.trim();
+  lookup.text = document.getElementById('book-query').value;
+  document.getElementById('book-list').innerHTML = answerList();
+  window.scrollTo(0,0);
+}
+
+async function copyAnswer(button) {
+  const answer = button.closest('article').querySelector('.row-answer span');
+  try {
+    await navigator.clipboard.writeText(answer.textContent);
+    button.innerHTML = icon('checked',18);
+    button.title = button.ariaLabel = 'Ответ скопирован';
+    setTimeout(() => {
+      button.innerHTML = icon('copy',17);
+      button.title = button.ariaLabel = 'Скопировать ответ';
+    }, 1700);
+  } catch {
+    window.getSelection()?.selectAllChildren(answer);
+    button.title = button.ariaLabel = 'Скопируйте выделенный ответ';
+  }
 }
 
 function review(mistakes = false) {
@@ -242,7 +349,7 @@ function stats() {
     <h2>Лучшие результаты по билетам</h2>
     <div class="records">${bank.variants.map(t => {
       const best = records[t.id], n = t.questionIds.length;
-      return `<button class="record" data-ticket="${esc(t.id)}"><span>${esc(t.title)}</span>
+      return `<button class="record" data-ticket="${esc(t.id)}"><span>${esc(ticketLabel(t))}</span>
         <progress value="${best || 0}" max="${n}" aria-label="Рекорд"></progress>
         <span>${best == null ? 'Ещё не пройден' : `${best} из ${n} · ${ratio(best,n)}`}</span>${icon('play', 16)}</button>`;
     }).join('')}</div></section>`;
@@ -261,9 +368,9 @@ function sources(q) {
 }
 
 function quiz() {
-  const { questionIds, answers, index, title } = state.session;
+  const { questionIds, answers, index } = state.session;
   const n = questionIds.length;
-  const q = get(questionIds[index]);
+  const q = engine.questionFor(state.session, questionIds[index]);
   const choice = answers[index];
   const answered = choice !== undefined;
   const right = choice === q.correct;
@@ -271,7 +378,7 @@ function quiz() {
   const mark = (yes, no) => yes ? icon('checked') : no ? icon('close') : '';
   return `<section class="study quiz">
     <div class="quiz-nav">
-      <strong>${esc(title)}</strong>
+      <strong>${esc(ticketLabel(state.session))}</strong>
       <button class="tool" data-action="exit" aria-label="Выйти из тренировки" title="Выйти из тренировки">${icon('close', 22)}</button>
     </div>
     <div class="question-sheet">
@@ -308,15 +415,15 @@ function quiz() {
 }
 
 function results() {
-  const { title, questionIds, answers } = state.result;
+  const { questionIds, answers } = state.result;
   const n = questionIds.length;
-  const errors = questionIds.map((id,i) => ({q:get(id), answer: answers[i]}))
+  const errors = questionIds.map((id,i) => ({q:engine.questionFor(state.result,id), answer: answers[i]}))
     .filter(({q,answer}) => q.correct !== answer);
   const score = n - errors.length;
   return `<section class="study results">
     <div class="question-sheet">
       <span class="large-icon">${icon('trophy', 34)}</span>
-      <p class="subtitle">${esc(title)}</p>
+      <p class="subtitle">${esc(ticketLabel(state.result))}</p>
       <h1>Тренировка завершена</h1>
       <strong class="percent">${ratio(score, n)}</strong>
       <p>Правильных ответов ${score} из ${n}</p>
@@ -338,7 +445,7 @@ function initialPage() {
 }
 
 function resolve(route) {
-  if (Object.hasOwn(categories, route) || route === 'review' || route === 'stats') return route;
+  if (Object.hasOwn(categories, route) || ['answers','review','stats'].includes(route)) return route;
   if (route === 'quiz' && state.session) return route;
   if ((route === 'result' || route === 'mistakes') && state.result) return route;
   return initialPage();
@@ -346,14 +453,14 @@ function resolve(route) {
 
 function render() {
   renderHeader();
-  const views = { review, mistakes: () => review(true), stats, quiz, result: results };
+  const views = { answers: answerBook, review, mistakes: () => review(true), stats, quiz, result: results };
   main.innerHTML = Object.hasOwn(categories, page) ? catalog() : views[page]();
   document.title = `${categories[page]?.[0] || main.querySelector('h1').textContent} · КриптоТренажёр`;
 }
 
 function go(route, replace = false) {
   const dest = resolve(route);
-  if (state.result && (page === 'result' || page === 'mistakes') && dest !== 'result' && dest !== 'mistakes') {
+  if (state.result && ['result','mistakes'].includes(page) && !['result','mistakes','answers'].includes(dest)) {
     engine.dismiss(state);
     save();
   }
@@ -376,7 +483,7 @@ function choose(ticket) {
   if (!ticket) return;
   if (state.session) {
     pending = ticket;
-    showModal('Начать новую тренировку?', `<p>Вы остановились на вопросе ${state.session.index + 1} из ${state.session.questionIds.length} в разделе «${esc(state.session.title)}». Новая тренировка заменит эту попытку. Рекорды и список повторения сохранятся.</p>
+    showModal('Начать новую тренировку?', `<p>Вы остановились на вопросе ${state.session.index + 1} из ${state.session.questionIds.length} в разделе «${esc(ticketLabel(state.session))}». Новая тренировка заменит эту попытку. Рекорды и список повторения сохранятся.</p>
       <div class="actions"><button class="secondary" data-action="cancel">Оставить текущую</button><button class="primary" data-action="start-confirm">Начать</button></div>`);
   } else begin(ticket);
 }
@@ -402,7 +509,8 @@ function handle(action) {
   switch (action) {
     case 'help':
       showModal('Как заниматься', `<p>Выберите билет, тему или подборку. Кнопка на главной открывает первый непройденный билет.</p>
-        <h3>Ответы</h3><p>Нажмите на один из четырёх вариантов. Сразу появится объяснение. С клавиатуры можно отвечать цифрами 1–4 и переходить дальше клавишей Enter.</p>
+        <h3>Тренировка</h3><p>Нажмите на один из четырёх вариантов. Сразу появится объяснение. С клавиатуры можно отвечать цифрами 1–4 и переходить дальше клавишей Enter.</p>
+        <h3>Ответы</h3><p>Выберите бланк или билет и укажите номер вопроса. Можно искать по фрагменту текста. Вариант 2 на видео и в приложении отличается. Google откроется только по нажатию на ссылку.</p>
         <h3>Повторение</h3><p>Ошибки попадают сюда автоматически. После верного ответа вопрос можно добавить вручную. Чтобы убрать его из списка, ответьте правильно в режиме повторения.</p>
         <h3>Прогресс</h3><p>Попытка, рекорды и список повторения сохраняются в этом браузере. При очистке данных сайта они удаляются.</p>`);
       break;
@@ -410,6 +518,11 @@ function handle(action) {
       document.documentElement.dataset.theme = dark() ? 'light' : 'dark';
       try { localStorage.setItem(themeKey, document.documentElement.dataset.theme); } catch {}
       renderHeader();
+      break;
+    case 'reset-book':
+      Object.assign(lookup, {ticket:'', number:'', text:''});
+      render();
+      window.scrollTo(0,0);
       break;
     case 'clear':
       search = '';
@@ -446,7 +559,13 @@ function listen() {
     event.preventDefault();
     if (sync()) return;
     const { ticket, action, page: route, answer: index, image } = button.dataset;
-    if (ticket) {
+    if (button.dataset.jump) {
+      const row = document.getElementById(button.getAttribute('aria-controls'));
+      row.focus({preventScroll:true});
+      row.scrollIntoView({block:'start'});
+    } else if (action === 'copy-answer') {
+      copyAnswer(button);
+    } else if (ticket) {
       const options = page === 'stats' ? bank.variants : currentTickets;
       choose(options.find(t => t.id === ticket));
     } else if (route) go(route);
@@ -466,6 +585,7 @@ function listen() {
     }
   });
   main.addEventListener('input', event => {
+    if (page === 'answers') return filterBook();
     if (event.target.type !== 'search') return;
     search = event.target.value;
     document.getElementById('cards').innerHTML = ticketList();

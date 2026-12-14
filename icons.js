@@ -1,4 +1,6 @@
 const paths = {
+  copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h.5"/>',
+  external: '<path d="M14 4h6v6m0-6-10 10M9 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
   study: '<path d="m2 8 10-5 10 5-10 5zM6 10v6q6 5 12 0v-6m4-2v7"/>',
   bookmark: '<path d="M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-4.5L5 21z"/>',
   chart: '<path d="M4 20v-7m8 7V4m8 16V9" stroke-width="2.6"/>',
