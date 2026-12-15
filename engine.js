@@ -37,6 +37,33 @@ export function createEngine(bank) {
   }
 
   const variants = new Map(bank.variants.map(ticket => [ticket.id, ticket]));
+  const priority = bank.collections.filter(t => t.priority);
+  const retired = new Map((bank.retiredCollections ?? []).map(t => [t.id, t]));
+  const fixed = new Map();
+  for (const ticket of [...bank.variants, ...bank.collections, ...topics]) {
+    check(nonempty(ticket.id) && !fixed.has(ticket.id) && !retired.has(ticket.id) && nonempty(ticket.title));
+    check(validIds(ticket.questionIds) && ticket.questionIds.length > 0);
+    fixed.set(ticket.id, ticket);
+  }
+  if (priority.length) {
+    const ids = priority.flatMap(t => t.questionIds);
+    check(validIds(ids) && ids.length === questions.size && priority.every((t,i) => t.priority === i+1));
+  }
+
+  // Only new questions, up to 20 without crossing a priority boundary.
+  function nextBatch(seen) {
+    const done = new Set(seen);
+    for (const group of priority) {
+      const questionIds = group.questionIds.filter(id => !done.has(id)).slice(0, ticketSize);
+      if (questionIds.length) return { id: 'unseen-' + group.id, title: group.title, questionIds };
+    }
+    return null;
+  }
+
+  function collectionFor(id) {
+    return fixed.get(id.replace(/^unseen-/, ''));
+  }
+
   // Printed sheets can reuse a concept while changing its wording and option order.
   const printed = new Map();
   for (const [id, form] of Object.entries(bank.printed ?? {})) {
@@ -46,14 +73,8 @@ export function createEngine(bank) {
     printed.set(id, { ...form, id, topic: questions.get(id).topic });
   }
   function questionFor(ticket, id) {
-    const onPaper = ticket.repeat ? ticket.printedIds?.includes(id) : variants.get(ticket.id)?.printed;
+    const onPaper = ticket.repeat ? ticket.printedIds?.includes(id) : collectionFor(ticket.id)?.printed;
     return (onPaper && printed.has(id)) ? printed.get(id) : questions.get(id);
-  }
-  const fixed = new Map();
-  for (const ticket of [...bank.variants, ...bank.collections, ...topics]) {
-    check(nonempty(ticket.id) && !fixed.has(ticket.id) && nonempty(ticket.title));
-    check(validIds(ticket.questionIds) && ticket.questionIds.length > 0);
-    fixed.set(ticket.id, ticket);
   }
 
   function fresh() {
@@ -84,8 +105,8 @@ export function createEngine(bank) {
     check(typeof repeat === 'boolean');
     const source = repeat
       ? repeatTickets(state, ticket.id.startsWith('mistakes-')).find(t => t.id === ticket.id)
-      : fixed.get(ticket.id);
-    check(source && source.title === ticket.title && sameIds(source.questionIds, ticket.questionIds));
+      : ticket.id.startsWith('unseen-') ? nextBatch(state.seen) : fixed.get(ticket.id);
+    check(source && source.id === ticket.id && source.title === ticket.title && sameIds(source.questionIds, ticket.questionIds));
     check(sameIds(source.printedIds ?? [], ticket.printedIds ?? []));
     state.session = {
       id: source.id, title: source.title, questionIds: [...source.questionIds],
@@ -167,8 +188,16 @@ export function createEngine(bank) {
       check(title === repeatTicket(mistakes, number, questionIds).title);
     } else {
       check(quiz.printedIds === undefined);
-      const ticket = fixed.get(id);
-      check(ticket && ticket.title === title);
+      // Each answer in an unseen batch appended exactly one new ID to seen.
+      // Reconstruct its original selection before accepting a saved partial quiz.
+      const batch = id.startsWith('unseen-');
+      let ticket = fixed.get(id) ?? retired.get(id);
+      if (batch) {
+        const before = state.seen.length - answers.length;
+        check(before >= 0 && sameIds(state.seen.slice(before), questionIds.slice(0, answers.length)));
+        ticket = nextBatch(state.seen.slice(0, before));
+      }
+      check(ticket && ticket.id === id && ticket.title === title);
       // Earlier releases saved the full list at the time the quiz started.
       // Only accept known historical lengths with every original ID in order.
       const historical = !variants.has(id) && bank.previousLengths?.[id]?.includes(questionIds.length);
@@ -212,5 +241,6 @@ export function createEngine(bank) {
     return state;
   }
 
-  return { fresh, restore, start, answer, addReview, advance, dismiss, repeatTickets, topics, questions, questionFor };
+  return { fresh, restore, start, answer, addReview, advance, dismiss, repeatTickets, topics, questions, questionFor,
+    nextBatch, isPriority: id => Boolean(collectionFor(id)?.priority || retired.has(id)) };
 }

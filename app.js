@@ -31,7 +31,8 @@ const esc = s => String(s).replace(/[&<>"']/g, c =>
 const active = yes => yes ? 'aria-current="page"' : '';
 const dark = () => document.documentElement.dataset.theme === 'dark';
 const normalize = s => s.toLowerCase().replaceAll('ё', 'е').trim();
-const ticketLabel = t => t.id === 'source-2' ? t.title + ' · приложение' : t.title;
+const ticketLabel = t => t.id === 'source-2' ? t.title + ' · приложение' :
+  t.id === 'likely' ? t.title + ' · прежняя подборка' : t.title;
 const orderedVariants = () => [...bank.variants.filter(t => t.printed), ...bank.variants.filter(t => !t.printed)];
 let engine, bank, state, pending, page, lastSave, storageFailed = false;
 let search = '';
@@ -110,6 +111,16 @@ function renderHeader() {
 
 function hero() {
   const s = state.session;
+  if (page === 'sets' && !s) {
+    const batch = engine.nextBatch(state.seen);
+    return `<section class="hero"><div class="hero-content">
+      <h1>Сначала частые</h1>
+      ${batch ? `<p>${esc(batch.title)} · ${fmt(batch.questionIds.length)}</p>
+        <button class="cta" data-action="next-batch">${icon('play',18)}Начать без повторов</button>` :
+        `<p>Вы ответили на все вопросы банка</p>
+         <button class="cta" data-page="${state.review.length ? 'review' : 'stats'}">${state.review.length ? 'К повторению' : 'К статистике'}</button>`}
+    </div></section>`;
+  }
   const next = bank.variants.find(t => state.records[t.id] == null) || bank.variants[0];
   const label = s ? `${esc(ticketLabel(s))} · вопрос ${s.index+1} из ${s.questionIds.length}` :
     `${fmt(bank.questions.length)} <i></i> ${fmt(bank.variants.length, 'билет', 'билета', 'билетов')} <i></i> ${fmt(engine.topics.length, 'тема', 'темы', 'тем')}`;
@@ -144,6 +155,8 @@ function progressPanel() {
 
 function catalog() {
   currentTickets = { variants: orderedVariants(), topics: engine.topics, sets: bank.collections }[page];
+  const switchToBatch = page === 'sets' && state.session && !state.session.id.startsWith('unseen-')
+    && engine.nextBatch(state.seen);
   const tabs = Object.entries(categories).map(([id, [title]]) =>
     `<a href="#${id}" data-page="${id}" ${active(page === id)}>${title}</a>`).join('');
   return `${hero()}
@@ -158,11 +171,19 @@ function catalog() {
       <nav class="tabs" aria-label="Разделы банка">${tabs}</nav>
       <label class="search">${icon('search')}<input type="search" autocomplete="off" placeholder="${categories[page][2]}" aria-label="${categories[page][2]}" value="${esc(search)}"></label>
     </div>
+    ${switchToBatch ? `<button class="secondary switch-batch" data-action="next-batch">Начать без повторов · ${switchToBatch.questionIds.length}</button>` : ''}
+    ${page === 'sets' ? `<details class="rank-help">
+      <summary>Как выбраны частые вопросы?</summary>
+      <p>Сначала идут вопросы, общие для двух наборов, затем остальные из них. На фото и видео одни и те же задания в разном порядке, поэтому это один набор. Второй взят из приложения.</p>
+      <p>Дальше идут совпадения в двух конспектах и остаток банка. Копии списков и учебные билеты частоту не повышают. По двум наборам нельзя предсказать следующий тест.</p>
+      <p>«Начать без повторов» даёт до 20 вопросов, на которые вы ещё не отвечали. Карточка «В процессе» продолжает начатую тренировку. Остальные карточки открывают подборки целиком. Ошибки остаются в «Повторении».</p>
+    </details>` : ''}
     <div class="cards" id="cards">${ticketList()}</div>
   </section>${progressPanel()}</div>`;
 }
 
 function ticketStamp(t) {
+  if (t.priority) return `<span class="rank-number">${t.priority}</span>`;
   if (t.printed) return `<span class="paper-stamp">${t.id === 'paper-1' ? 1 : 2}</span>`;
   const n = Number(t.id.slice(-2));
   if (t.id==='source-2') return `<svg width="56" height="58" viewBox="0 0 56 58" aria-hidden="true">
@@ -185,7 +206,7 @@ function ticketStamp(t) {
         <text x="30" y="40" text-anchor="middle" fill="white" font-size="21" font-family="Onest, sans-serif" font-weight="680" letter-spacing="-1">${n}</text>
       </g></svg>`;
   }
-  return icon(topicIcons[t.title] || (t.repeat?'bookmark':t.id === 'likely' ? 'star' : 'book'),26);
+  return icon(topicIcons[t.title] || (t.repeat?'bookmark':'book'),26);
 }
 
 function ticketList() {
@@ -201,17 +222,19 @@ function ticketCard(t) {
   const { id, title, questionIds, description, repeat } = t;
   const variant = page === 'variants';
   const isOriginal = id === 'source-2';
-  const color = isOriginal || id === 'likely' ? 'gold' :
+  const color = isOriginal || t.priority === 1 ? 'gold' :
     repeat ? 'orange' : variant ? 'purple' : ['mint', 'blue', 'purple', 'rose'][currentTickets.indexOf(t) % 4];
   const best = state.records[id];
   const n = questionIds.length;
   const record = best == null ? '' : `<span class="best">${icon('trophy', 15)}${ratio(best, n)} · ${best} из ${n}</span>`;
-  const running = state.session?.id === id && !repeat;
+  const running = !repeat && (state.session?.id === id || (t.priority && state.session?.id === 'unseen-' + id));
+  const done = t.priority && questionIds.filter(qid => state.seen.includes(qid)).length;
+  const count = done ? `С ответом ${done} из ${n}` : fmt(n);
   return `<button class="ticket ${color} ${variant ? 'booklet' : ''}" data-ticket="${esc(id)}">
     <span class="ticket-icon">${ticketStamp(t)}</span>
     <span class="ticket-copy">
       <strong>${esc(repeat ? 'Билет ' + id.split('-').pop() : ticketLabel(t))}</strong>
-      <span class="meta">${fmt(n)}${record}</span>
+      <span class="meta">${count}${record}</span>
       ${running ? '<span class="running">В процессе</span>' : ''}
     </span>
     <span class="play">${icon('play', 16)}</span>
@@ -416,6 +439,8 @@ function quiz() {
 
 function results() {
   const { questionIds, answers } = state.result;
+  const ranked = engine.isPriority(state.result.id);
+  const batch = ranked && engine.nextBatch(state.seen);
   const n = questionIds.length;
   const errors = questionIds.map((id,i) => ({q:engine.questionFor(state.result,id), answer: answers[i]}))
     .filter(({q,answer}) => q.correct !== answer);
@@ -429,7 +454,8 @@ function results() {
       <p>Правильных ответов ${score} из ${n}</p>
       <div class="actions">
         ${errors.length ? `<button class="primary" data-action="mistakes">${icon('repeat', 18)}Повторить ошибки (${errors.length})</button>` : ''}
-        <button class="${errors.length ? 'secondary' : 'primary'}" data-action="exit">На главный экран</button>
+        ${batch ? `<button class="${errors.length ? 'secondary' : 'primary'}" data-action="next-batch">Дальше без повторов · ${batch.questionIds.length}</button>` : ''}
+        <button class="${errors.length || batch ? 'secondary' : 'primary'}" data-action="exit">${ranked ? 'К подборкам' : 'На главный экран'}</button>
       </div>
     </div>
     ${errors.length ? `<h2>Ошибки этой попытки</h2>
@@ -484,6 +510,7 @@ function choose(ticket) {
   if (state.session) {
     pending = ticket;
     showModal('Начать новую тренировку?', `<p>Вы остановились на вопросе ${state.session.index + 1} из ${state.session.questionIds.length} в разделе «${esc(ticketLabel(state.session))}». Новая тренировка заменит эту попытку. Рекорды и список повторения сохранятся.</p>
+      ${ticket.id.startsWith('unseen-') ? `<p>Дальше — «${esc(ticket.title)}», ${fmt(ticket.questionIds.length)} без ответа.</p>` : ''}
       <div class="actions"><button class="secondary" data-action="cancel">Оставить текущую</button><button class="primary" data-action="start-confirm">Начать</button></div>`);
   } else begin(ticket);
 }
@@ -530,8 +557,13 @@ function handle(action) {
       main.querySelector('input').focus();
       break;
     case 'start': choose(bank.variants.find(t => state.records[t.id] == null) || bank.variants[0]); break;
+    case 'next-batch': choose(engine.nextBatch(state.seen)); break;
     case 'resume': go('quiz'); break;
-    case 'exit': go('variants', true); break;
+    case 'exit': {
+      const current = state.session || state.result;
+      go(current && engine.isPriority(current.id) ? 'sets' : 'variants', true);
+      break;
+    }
     case 'start-confirm': modal.close(); begin(pending); break;
     case 'close':
     case 'cancel': pending = null; modal.close(); break;
@@ -567,7 +599,8 @@ function listen() {
       copyAnswer(button);
     } else if (ticket) {
       const options = page === 'stats' ? bank.variants : currentTickets;
-      choose(options.find(t => t.id === ticket));
+      if (page === 'sets' && (state.session?.id === ticket || state.session?.id === 'unseen-' + ticket)) go('quiz');
+      else choose(options.find(t => t.id === ticket));
     } else if (route) go(route);
     else if (action) handle(action);
     else if (index != null) answer(Number(index));

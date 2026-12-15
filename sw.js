@@ -1,6 +1,6 @@
 const root = new URL('./', self.location.href).href;
 const prefix = `crypto-trainer:${encodeURIComponent(root)}:v`;
-const version = prefix + '4'; // Bump whenever any file below changes.
+const version = prefix + '5'; // Bump whenever any file below changes.
 const shell = new Set([
   'index.html', 'style.css', 'app.js', 'engine.js', 'icons.js', 'app.webmanifest',
   'assets/bank.json', 'assets/ru.woff2', 'assets/latin.woff2',
